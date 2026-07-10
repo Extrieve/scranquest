@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScranQuest — Eat the world</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/layout-wide.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#"><span class="brand-mark">SQ</span><span>ScranQuest</span></a>
+      <nav>
+        <button class="nav-item active" data-view="atlas"><span>◉</span> Atlas</button>
+        <button class="nav-item" data-view="journal"><span>✦</span> Journal</button>
+      </nav>
+      <div class="sidebar-note"><span class="tiny-label">YOUR MOTTO</span><p>One plate closer<br>to the whole world.</p></div>
+      <div class="profile"><div class="avatar">N</div><div><strong>Explorer</strong><small>Personal atlas</small></div></div>
+    </aside>
+
+    <main>
+      <header>
+        <div><span class="eyebrow">YOUR CULINARY ATLAS</span><h1>Where will hunger<br><em>take you next?</em></h1></div>
+        <div class="header-actions"><button class="icon-btn" id="soundBtn" title="Toggle globe motion">◎</button><button class="primary" id="startQuestBtn">Start a quest <span>↗</span></button></div>
+      </header>
+
+      <section id="atlasView">
+        <div class="dashboard-grid">
+          <article class="globe-card">
+            <div class="card-top"><div><span class="tiny-label">LIVE ATLAS</span><h2>Your world, plated.</h2></div><div class="legend"><span><i class="dot tried"></i>Tried</span><span><i class="dot active-dot"></i>Active</span><span><i class="dot"></i>Untried</span></div></div>
+            <div class="globe-wrap"><canvas id="globe" width="760" height="560" aria-label="Interactive globe. Drag in any direction to rotate, hover over a country to highlight it, click to preview, and use the controls to zoom."></canvas><div class="globe-glow"></div><div class="drag-hint">↕↔ rotate · hover · click · scroll to zoom</div><div class="zoom-controls" aria-label="Globe zoom controls"><button id="zoomOutBtn" type="button" aria-label="Zoom out">−</button><button id="zoomResetBtn" type="button" aria-label="Reset zoom"><span id="zoomLevel">100%</span></button><button id="zoomInBtn" type="button" aria-label="Zoom in">+</button></div></div>
+            <div id="countryTooltip" class="country-tooltip hidden"></div>
+          </article>
+
+          <div class="right-rail">
+            <article class="stats-card">
+              <span class="tiny-label">EXPEDITION LOG</span>
+              <div class="big-stat"><strong id="triedCount">0</strong><span>of <b id="countryCount">0</b><br>countries tasted</span></div>
+              <div class="progress"><i id="progressBar"></i></div>
+              <div class="mini-stats"><div><strong id="dishCount">0</strong><span>dishes logged</span></div><div><strong id="avgRating">—</strong><span>average rating</span></div></div>
+            </article>
+
+            <article class="quest-card" id="questCard">
+              <div id="questEmpty">
+                <div class="compass">✣</div><span class="tiny-label">NO ACTIVE QUEST</span><h2>Let fate pick<br>the next plate.</h2><p>We’ll choose an unexplored country and three dishes worth hunting down.</p><button class="secondary" id="cardStartBtn">Spin the globe</button>
+              </div>
+              <div id="questActive" class="hidden"></div>
+            </article>
+          </div>
+        </div>
+
+        <section class="recent-section"><div class="section-head"><div><span class="tiny-label">FIELD NOTES</span><h2>Recent discoveries</h2></div><button class="text-btn" data-view="journal">View the journal →</button></div><div class="experience-grid" id="recentExperiences"></div></section>
+      </section>
+
+      <section id="journalView" class="hidden"><div class="journal-head"><span class="eyebrow">YOUR FOOD MEMOIR</span><h1>The quest journal</h1><p>Every meal is a pin in the map—and a story worth keeping.</p></div><div class="experience-grid full" id="allExperiences"></div></section>
+    </main>
+  </div>
+
+  <dialog id="completeDialog">
+    <form id="completeForm">
+      <button type="button" class="close" id="closeDialog">×</button><span class="eyebrow">QUEST COMPLETE</span><h2>Tell us how it tasted.</h2><p class="muted" id="dialogCountry"></p>
+      <div class="form-row"><label>Restaurant<input name="restaurant" placeholder="Where did you eat?"></label><label>Date<input type="date" name="visitDate" required></label></div>
+      <label>Favorite dish<select name="favoriteDishId" id="favoriteDish"></select></label>
+      <div class="ratings" id="ratings"></div>
+      <label>Field notes<textarea name="notes" rows="3" placeholder="What surprised you? What would you order again?"></textarea></label>
+      <label class="photo-drop">Add dish photos<input type="file" id="photos" accept="image/*" multiple><span id="photoStatus">Choose up to 6 images</span></label>
+      <button class="primary wide" type="submit">Stamp the passport</button>
+    </form>
+  </dialog>
+  <dialog id="countryDialog" class="country-dialog">
+    <button type="button" class="close" id="closeCountryDialog">×</button>
+    <div id="countryPreview"></div>
+  </dialog>
+  <div id="toast" class="toast"></div>
+  <script src="/d3.v7.min.js"></script>
+  <script src="/app.js?v=20260709-2"></script>
+</body>
+</html>

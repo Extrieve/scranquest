@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+
+# Local runtime state
+data/*.db
+data/*.db-*
+uploads/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
