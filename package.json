@@ -1,0 +1,39 @@
+{
+  "name": "scranquest",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "check": "pnpm test && pnpm build",
+    "worker:dev": "pnpm build && wrangler dev",
+    "deploy": "pnpm check && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply scranquest --local",
+    "db:migrate:remote": "wrangler d1 migrations apply scranquest --remote"
+  },
+  "dependencies": {
+    "d3-geo": "^3.1.1",
+    "jose": "^6.1.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260724.1",
+    "@types/d3-geo": "^3.1.0",
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.9.2",
+    "vite": "^6.1.0",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.27.0"
+  }
+}

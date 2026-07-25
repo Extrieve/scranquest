@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/layout-wide.css">
+  <link rel="stylesheet" href="/manual.css">
 </head>
 <body>
   <div class="shell">
@@ -25,7 +26,7 @@
     <main>
       <header>
         <div><span class="eyebrow">YOUR CULINARY ATLAS</span><h1>Where will hunger<br><em>take you next?</em></h1></div>
-        <div class="header-actions"><button class="icon-btn" id="soundBtn" title="Toggle globe motion">◎</button><button class="primary" id="startQuestBtn">Start a quest <span>↗</span></button></div>
+        <div class="header-actions"><button class="icon-btn" id="soundBtn" title="Toggle globe motion">◎</button><button class="secondary" id="logMealBtn">Log a meal</button><button class="primary" id="startQuestBtn">Start a quest <span>↗</span></button></div>
       </header>
 
       <section id="atlasView">
@@ -41,7 +42,7 @@
               <span class="tiny-label">EXPEDITION LOG</span>
               <div class="big-stat"><strong id="triedCount">0</strong><span>of <b id="countryCount">0</b><br>countries tasted</span></div>
               <div class="progress"><i id="progressBar"></i></div>
-              <div class="mini-stats"><div><strong id="dishCount">0</strong><span>dishes logged</span></div><div><strong id="avgRating">—</strong><span>average rating</span></div></div>
+              <div class="mini-stats"><div><strong id="dishCount">0</strong><span>meals logged</span></div><div><strong id="avgRating">—</strong><span>average rating</span></div></div>
             </article>
 
             <article class="quest-card" id="questCard">
@@ -63,17 +64,29 @@
   <dialog id="completeDialog">
     <form id="completeForm">
       <button type="button" class="close" id="closeDialog">×</button><span class="eyebrow">QUEST COMPLETE</span><h2>Tell us how it tasted.</h2><p class="muted" id="dialogCountry"></p>
-      <div class="form-row"><label>Restaurant<input name="restaurant" placeholder="Where did you eat?"></label><label>Date<input type="date" name="visitDate" required></label></div>
+      <div class="form-row"><label>Restaurant<input name="restaurant" maxlength="160" placeholder="Where did you eat?"></label><label>Date<input type="date" name="visitDate" required></label></div>
       <label>Favorite dish<select name="favoriteDishId" id="favoriteDish"></select></label>
       <div class="ratings" id="ratings"></div>
-      <label>Field notes<textarea name="notes" rows="3" placeholder="What surprised you? What would you order again?"></textarea></label>
-      <label class="photo-drop">Add dish photos<input type="file" id="photos" accept="image/*" multiple><span id="photoStatus">Choose up to 6 images</span></label>
+      <label>Field notes<textarea name="notes" maxlength="4000" rows="3" placeholder="What surprised you? What would you order again?"></textarea></label>
+      <label class="photo-drop">Add dish photos<input type="file" id="photos" accept="image/jpeg,image/png" multiple><span id="photoStatus">Choose up to 6 images, 5 MB each</span></label>
       <button class="primary wide" type="submit">Stamp the passport</button>
     </form>
   </dialog>
   <dialog id="countryDialog" class="country-dialog">
     <button type="button" class="close" id="closeCountryDialog">×</button>
     <div id="countryPreview"></div>
+  </dialog>
+  <dialog id="manualDialog">
+    <form id="manualForm">
+      <button type="button" class="close" id="closeManualDialog">×</button><span class="eyebrow">ADD TO YOUR ATLAS</span><h2>Log a meal.</h2><p class="muted">Already tasted it? Add the visit without starting a quest.</p>
+      <label>Country<select name="countryCode" id="manualCountry" required><option value="">Choose a country</option></select></label>
+      <div class="form-row"><label>Restaurant<input name="restaurant" maxlength="160" placeholder="Where did you eat?"></label><label>Date<input type="date" name="visitDate" required></label></div>
+      <label>Favorite dish<select name="favoriteDishId" id="manualFavoriteDish" disabled><option value="">Choose a country first</option></select></label>
+      <div class="ratings" id="manualRatings"></div>
+      <label>Field notes<textarea name="notes" maxlength="4000" rows="3" placeholder="What surprised you? What would you order again?"></textarea></label>
+      <label class="photo-drop">Add dish photos<input type="file" id="manualPhotos" accept="image/jpeg,image/png" multiple><span id="manualPhotoStatus">Choose up to 6 images, 5 MB each</span></label>
+      <button class="primary wide" type="submit">Add to the journal</button>
+    </form>
   </dialog>
   <div id="toast" class="toast"></div>
   <script src="/d3.v7.min.js"></script>

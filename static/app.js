@@ -9,6 +9,12 @@ const click = (selector, handler) => {
   if (el) el.onclick = handler;
   return el;
 };
+const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[character]);
+const ratingMarkup = () => ['Taste','Value','Presentation','Adventure'].map(name =>
+  `<div class="rating-control"><label>${name}<select name="${name.toLowerCase()}" required>${[5,4,3,2,1].map(number => `<option value="${number}">${number} ★</option>`).join('')}</select></label></div>`
+).join('');
 let state = { countries: [], experiences: [], activeQuest: null };
 let worldData = null;
 let rotation = -20, tilt = -5, dragging = false, lastX = 0, lastY = 0, dragDistance = 0, autoRotate = true;
@@ -51,18 +57,21 @@ function renderQuest() {
   $('#questActive').classList.toggle('hidden', !state.activeQuest);
   if (!state.activeQuest) return;
   const c = state.activeQuest.country;
-  $('#questActive').innerHTML = `<span class="tiny-label">ACTIVE QUEST · ${c.continent.toUpperCase()}</span><div class="quest-country">${c.name}</div><p>Three dishes to put on your radar:</p><div class="dish-list">${c.dishes.map((d,i)=>`<div class="dish-item"><b>0${i+1} · ${d.name}</b><span>${d.description}</span></div>`).join('')}</div><div class="quest-actions"><button class="secondary" id="completeBtn">Log the feast</button><button class="ghost" id="rerollBtn">Reroll</button></div>`;
+  $('#questActive').innerHTML = `<span class="tiny-label">ACTIVE QUEST · ${escapeHTML(c.continent.toUpperCase())}</span><div class="quest-country">${escapeHTML(c.name)}</div><p>Three dishes to put on your radar:</p><div class="dish-list">${c.dishes.map((d,i)=>`<div class="dish-item"><b>0${i+1} · ${escapeHTML(d.name)}</b><span>${escapeHTML(d.description)}</span></div>`).join('')}</div><div class="quest-actions"><button class="secondary" id="completeBtn">Log the feast</button><button class="ghost" id="rerollBtn">Reroll</button></div>`;
   $('#completeBtn').onclick = openComplete;
   $('#rerollBtn').onclick = async () => { try { await api('/api/quest/reroll',{method:'POST'}); await loadState(); toast('The globe chose again.'); } catch(e){toast(e.message)} };
 }
 
 function renderExperiences() {
-  const cards = state.experiences.map(e => `<article class="experience-card ${e.photo?'has-photo':''}" ${e.photo?`style="background-image:url('${e.photo}')"`:''}><div><span class="tiny-label">${e.visit_date} · ${e.code}</span><h3>${e.country}</h3><p>${e.favorite_dish ? `Favorite: ${e.favorite_dish}` : e.restaurant || 'A new discovery'}</p><span class="rating-pill">★ ${e.rating}</span></div></article>`).join('');
+  const cards = state.experiences.map(cardsFor).join('');
   const empty = `<div class="empty-state">Your journal is waiting for its first delicious mess.<br>Start a quest and go find a plate.</div>`;
   $('#recentExperiences').innerHTML = cards ? state.experiences.slice(0,3).map((_,i)=>cardsFor(state.experiences[i])).join('') : empty;
   $('#allExperiences').innerHTML = cards || empty;
 }
-function cardsFor(e){return `<article class="experience-card ${e.photo?'has-photo':''}" ${e.photo?`style="background-image:url('${e.photo}')"`:''}><div><span class="tiny-label">${e.visit_date} · ${e.code}</span><h3>${e.country}</h3><p>${e.favorite_dish ? `Favorite: ${e.favorite_dish}` : e.restaurant || 'A new discovery'}</p><span class="rating-pill">★ ${e.rating}</span></div></article>`}
+function cardsFor(e){
+  const detail = e.favorite_dish ? `Favorite: ${e.favorite_dish}` : e.restaurant || 'A new discovery';
+  return `<article class="experience-card ${e.photo?'has-photo':''}" ${e.photo?`style="background-image:url('${encodeURI(e.photo)}')"`:''}><div><span class="tiny-label">${escapeHTML(e.visit_date)} · ${escapeHTML(e.code)}</span><h3>${escapeHTML(e.country)}</h3><p>${escapeHTML(detail)}</p><span class="rating-pill">★ ${escapeHTML(e.rating)}</span></div></article>`;
+}
 
 async function startQuest() {
   if (state.activeQuest) { document.querySelector('#questCard').scrollIntoView({behavior:'smooth'}); toast('You already have a quest in motion.'); return; }
@@ -83,13 +92,13 @@ async function openCountryPreview(countryCode) {
   try {
     const country = await api(`/api/countries/${countryCode}`);
     const statusLabel = country.questStatus === 'active' ? 'Active quest' : country.questStatus === 'tried' ? 'Explored' : 'Not yet tasted';
-    const history = country.experiences.length ? `<section class="preview-history"><span class="tiny-label">YOUR FIELD NOTES</span>${country.experiences.map(visit => `<div class="preview-visit"><div><b>${visit.favorite_dish || visit.restaurant || 'Culinary visit'}</b><small>${visit.visit_date}${visit.restaurant ? ` · ${visit.restaurant}` : ''}</small></div><span class="rating-pill">★ ${visit.rating}</span></div>`).join('')}</section>` : '';
+    const history = country.experiences.length ? `<section class="preview-history"><span class="tiny-label">YOUR FIELD NOTES</span>${country.experiences.map(visit => `<div class="preview-visit"><div><b>${escapeHTML(visit.favorite_dish || visit.restaurant || 'Culinary visit')}</b><small>${escapeHTML(visit.visit_date)}${visit.restaurant ? ` · ${escapeHTML(visit.restaurant)}` : ''}</small></div><span class="rating-pill">★ ${escapeHTML(visit.rating)}</span></div>`).join('')}</section>` : '';
     let action = '';
     if (country.questStatus === 'active') action = `<button class="secondary" id="previewActiveBtn">View active quest</button>`;
     else if (country.canStartQuest) action = `<button class="primary" id="previewStartBtn">Choose this quest <span>↗</span></button>`;
     else if (country.questStatus === 'tried') action = `<span class="preview-hint">Already in your atlas. Your visits are collected below.</span>`;
     else action = `<span class="preview-hint">Finish your current quest before choosing this one.</span>`;
-    $('#countryPreview').innerHTML = `<div class="country-preview"><div class="country-preview-head"><div><span class="eyebrow">${country.continent.toUpperCase()} · COUNTRY PREVIEW</span><h2>${country.name}</h2></div><span class="status-chip ${country.questStatus}">${statusLabel}</span></div><div class="preview-dishes">${country.dishes.map((dish,index)=>`<div class="preview-dish"><span class="tiny-label">TRY 0${index+1}</span><b>${dish.name}</b><span>${dish.description}</span></div>`).join('')}</div><div class="preview-actions">${action}</div>${history}</div>`;
+    $('#countryPreview').innerHTML = `<div class="country-preview"><div class="country-preview-head"><div><span class="eyebrow">${escapeHTML(country.continent.toUpperCase())} · COUNTRY PREVIEW</span><h2>${escapeHTML(country.name)}</h2></div><span class="status-chip ${country.questStatus}">${statusLabel}</span></div><div class="preview-dishes">${country.dishes.map((dish,index)=>`<div class="preview-dish"><span class="tiny-label">TRY 0${index+1}</span><b>${escapeHTML(dish.name)}</b><span>${escapeHTML(dish.description)}</span></div>`).join('')}</div><div class="preview-actions">${action}</div>${history}</div>`;
     $('#countryDialog').showModal();
     const start = $('#previewStartBtn'); if (start) start.onclick = () => startCountryQuest(country.code);
     const active = $('#previewActiveBtn'); if (active) active.onclick = () => { $('#countryDialog').close(); document.querySelector('#questCard').scrollIntoView({behavior:'smooth'}); };
@@ -99,20 +108,71 @@ async function openCountryPreview(countryCode) {
 function openComplete() {
   const c = state.activeQuest.country;
   $('#dialogCountry').textContent = `${c.name} · ${c.continent}`;
-  $('#favoriteDish').innerHTML = `<option value="">Choose one</option>${c.dishes.map(d=>`<option value="${d.id}">${d.name}</option>`).join('')}`;
-  $('#ratings').innerHTML = ['Taste','Value','Presentation','Adventure'].map(name=>`<div class="rating-control"><label>${name}<select name="${name.toLowerCase()}" required>${[5,4,3,2,1].map(n=>`<option value="${n}">${n} ★</option>`).join('')}</select></label></div>`).join('');
+  $('#favoriteDish').innerHTML = `<option value="">Choose one</option>${c.dishes.map(d=>`<option value="${d.id}">${escapeHTML(d.name)}</option>`).join('')}`;
+  $('#ratings').innerHTML = ratingMarkup();
   $('#completeForm').visitDate.value = new Date().toISOString().slice(0,10);
   $('#completeDialog').showModal();
 }
 
+async function readPhotos(input) {
+  const files = [...input.files];
+  if (files.length > 6) throw new Error('Choose no more than 6 photos.');
+  if (files.some(file => file.size > 5 * 1024 * 1024)) throw new Error('Each photo must be 5 MB or smaller.');
+  if (files.some(file => !['image/jpeg', 'image/png'].includes(file.type))) throw new Error('Photos must be JPEG or PNG images.');
+  return Promise.all(files.map(file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('A photo could not be read.'));
+    reader.readAsDataURL(file);
+  })));
+}
+
 bind('#completeForm', 'submit', async e => {
-  e.preventDefault(); const fd = new FormData(e.currentTarget); const files = [...$('#photos').files].slice(0,6);
-  const photos = await Promise.all(files.map(file => new Promise(resolve => { const r=new FileReader(); r.onload=()=>resolve(r.result); r.readAsDataURL(file); })));
-  const payload = Object.fromEntries(fd.entries()); payload.photos = photos;
+  e.preventDefault();
+  const payload = Object.fromEntries(new FormData(e.currentTarget).entries());
+  try { payload.photos = await readPhotos($('#photos')); } catch (error) { toast(error.message); return; }
   try { await api('/api/quest/complete',{method:'POST',body:JSON.stringify(payload)}); $('#completeDialog').close(); e.currentTarget.reset(); await loadState(); toast('Quest complete. Passport stamped!'); } catch(err){toast(err.message)}
 });
 const photosInput = $('#photos'); if (photosInput) photosInput.onchange = e => $('#photoStatus').textContent = `${Math.min(e.target.files.length,6)} photo${e.target.files.length===1?'':'s'} ready`;
 click('#closeDialog', () => $('#completeDialog').close());
+
+function openManualLog() {
+  $('#manualCountry').innerHTML = `<option value="">Choose a country</option>${state.countries.map(country => `<option value="${escapeHTML(country.code)}">${escapeHTML(country.name)}</option>`).join('')}`;
+  $('#manualFavoriteDish').innerHTML = '<option value="">Choose a country first</option>';
+  $('#manualFavoriteDish').disabled = true;
+  $('#manualRatings').innerHTML = ratingMarkup();
+  $('#manualForm').visitDate.value = new Date().toISOString().slice(0,10);
+  $('#manualDialog').showModal();
+}
+
+bind('#manualCountry', 'change', async event => {
+  const dishSelect = $('#manualFavoriteDish');
+  if (!event.target.value) {
+    dishSelect.innerHTML = '<option value="">Choose a country first</option>';
+    dishSelect.disabled = true;
+    return;
+  }
+  try {
+    const country = await api(`/api/countries/${encodeURIComponent(event.target.value)}`);
+    dishSelect.innerHTML = `<option value="">No favorite selected</option>${country.dishes.map(dish => `<option value="${dish.id}">${escapeHTML(dish.name)}</option>`).join('')}`;
+    dishSelect.disabled = false;
+  } catch (error) { toast(error.message); }
+});
+
+bind('#manualForm', 'submit', async event => {
+  event.preventDefault();
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+  try {
+    payload.photos = await readPhotos($('#manualPhotos'));
+    await api('/api/experiences', {method:'POST', body:JSON.stringify(payload)});
+    $('#manualDialog').close();
+    event.currentTarget.reset();
+    await loadState();
+    toast('Meal added to your atlas!');
+  } catch (error) { toast(error.message); }
+});
+const manualPhotos = $('#manualPhotos'); if (manualPhotos) manualPhotos.onchange = event => $('#manualPhotoStatus').textContent = `${event.target.files.length} photo${event.target.files.length===1?'':'s'} ready`;
+click('#closeManualDialog', () => $('#manualDialog').close());
 
 function spherePoint(lat, lon, radius, cx, cy) {
   const la=lat*Math.PI/180, lo=(lon+rotation)*Math.PI/180, ti=tilt*Math.PI/180;
@@ -199,7 +259,7 @@ if (canvas) canvas.addEventListener('wheel', event => {
 }, {passive:false});
 
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{const view=b.dataset.view;$('#atlasView').classList.toggle('hidden',view!=='atlas');$('#journalView').classList.toggle('hidden',view!=='journal');document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===view));window.scrollTo({top:0,behavior:'smooth'})});
-click('#startQuestBtn', startQuest);click('#cardStartBtn', startQuest);click('#soundBtn',()=>{autoRotate=!autoRotate;toast(autoRotate?'Globe motion on':'Globe motion paused')});window.onresize=drawGlobe;
+click('#startQuestBtn', startQuest);click('#cardStartBtn', startQuest);click('#logMealBtn', openManualLog);click('#soundBtn',()=>{autoRotate=!autoRotate;toast(autoRotate?'Globe motion on':'Globe motion paused')});window.onresize=drawGlobe;
 click('#closeCountryDialog',()=>$('#countryDialog').close());
 click('#zoomInBtn',()=>setZoom(zoom+.25));click('#zoomOutBtn',()=>setZoom(zoom-.25));click('#zoomResetBtn',()=>setZoom(1));
 loadState().then(animate).catch(e=>toast(e.message));

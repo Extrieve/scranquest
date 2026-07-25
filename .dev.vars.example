@@ -1,0 +1,4 @@
+APP_ENV=development
+DEV_USER_ID=local-explorer
+DEV_USER_EMAIL=explorer@example.test
+DEV_USER_NAME=Local Explorer

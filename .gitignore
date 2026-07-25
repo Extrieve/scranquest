@@ -11,3 +11,11 @@ uploads/
 Thumbs.db
 .vscode/
 .idea/
+
+# Web app build and local Cloudflare state
+node_modules/
+.pnpm-store/
+dist/
+.wrangler/
+.dev.vars
+legacy-export/

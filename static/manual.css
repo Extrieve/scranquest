@@ -1,0 +1,15 @@
+.header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+  .header-actions {
+    gap: 7px;
+  }
+
+  .header-actions .primary,
+  .header-actions .secondary {
+    padding: 11px 13px;
+  }
+}

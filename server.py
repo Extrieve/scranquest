@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import mimetypes
 import random
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -18,6 +20,10 @@ STATIC_DIR = ROOT / "static"
 UPLOAD_DIR = ROOT / "uploads"
 WORLD_PATH = STATIC_DIR / "countries.geojson"
 NATIONAL_DISHES_PATH = ROOT / "data" / "country-national-dishes.json"
+MAX_REQUEST_BYTES = 32 * 1024 * 1024
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_PHOTOS = 6
+MAX_TEXT_LENGTHS = {"restaurant": 160, "notes": 4000}
 
 COUNTRIES = [
     ("ET", "Ethiopia", "Africa", 9.1, 40.5, "injera", [("Doro wat", "Spiced chicken stew with egg, served on injera."), ("Tibs", "Sautéed meat with aromatics, often served sizzling."), ("Shiro", "Silky chickpea stew seasoned with berbere.")]),
@@ -105,11 +111,19 @@ SUPPLEMENTAL_DISHES = {
 }
 
 
-def db() -> sqlite3.Connection:
+@contextmanager
+def db():
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def init_db() -> None:
@@ -208,6 +222,101 @@ def country_payload(conn: sqlite3.Connection, code: str) -> dict:
     return result
 
 
+def validate_experience(conn: sqlite3.Connection, country_code: str, data: dict) -> dict:
+    try:
+        scores = {key: int(data[key]) for key in ("taste", "value", "presentation", "adventure")}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("All four ratings must be from 1 to 5.") from exc
+    if any(score < 1 or score > 5 for score in scores.values()):
+        raise ValueError("All four ratings must be from 1 to 5.")
+
+    visit_date = data.get("visitDate") or date.today().isoformat()
+    try:
+        date.fromisoformat(visit_date)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Visit date must be a valid date.") from exc
+
+    restaurant = str(data.get("restaurant") or "").strip()
+    notes = str(data.get("notes") or "").strip()
+    if len(restaurant) > MAX_TEXT_LENGTHS["restaurant"] or len(notes) > MAX_TEXT_LENGTHS["notes"]:
+        raise ValueError("Restaurant or notes are too long.")
+
+    favorite_dish_id = data.get("favoriteDishId") or None
+    if favorite_dish_id is not None:
+        try:
+            favorite_dish_id = int(favorite_dish_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Favorite dish is invalid.") from exc
+        belongs = conn.execute(
+            "SELECT 1 FROM dishes WHERE id=? AND country_code=?", (favorite_dish_id, country_code)
+        ).fetchone()
+        if not belongs:
+            raise ValueError("Favorite dish must belong to the selected country.")
+
+    return {
+        "restaurant": restaurant,
+        "visit_date": visit_date,
+        "favorite_dish_id": favorite_dish_id,
+        "notes": notes,
+        **scores,
+    }
+
+
+def decode_photos(raw_photos) -> list[tuple[str, bytes]]:
+    if raw_photos is None:
+        return []
+    if not isinstance(raw_photos, list) or len(raw_photos) > MAX_PHOTOS:
+        raise ValueError(f"Choose no more than {MAX_PHOTOS} photos.")
+
+    decoded = []
+    for photo in raw_photos:
+        if not isinstance(photo, str) or "," not in photo:
+            raise ValueError("One of the photos could not be read.")
+        header, encoded = photo.split(",", 1)
+        mime_to_extension = {
+            "data:image/jpeg;base64": ".jpg",
+            "data:image/png;base64": ".png",
+        }
+        extension = mime_to_extension.get(header.casefold())
+        if not extension:
+            raise ValueError("Photos must be JPEG or PNG images.")
+        try:
+            content = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("One of the photos could not be decoded.") from exc
+        if not content or len(content) > MAX_PHOTO_BYTES:
+            raise ValueError("Each photo must be 5 MB or smaller.")
+        if extension == ".png" and not content.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("A photo labeled PNG is not a valid PNG file.")
+        if extension == ".jpg" and not content.startswith(b"\xff\xd8\xff"):
+            raise ValueError("A photo labeled JPEG is not a valid JPEG file.")
+        decoded.append((extension, content))
+    return decoded
+
+
+def create_experience(conn: sqlite3.Connection, quest_id: int, values: dict, photos: list[tuple[str, bytes]]) -> int:
+    cursor = conn.execute("""INSERT INTO experiences
+        (quest_id, restaurant, visit_date, taste, value, presentation, adventure, favorite_dish_id, notes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (quest_id, values["restaurant"], values["visit_date"], values["taste"], values["value"],
+         values["presentation"], values["adventure"], values["favorite_dish_id"], values["notes"],
+         datetime.now(timezone.utc).isoformat()))
+    experience_id = cursor.lastrowid
+    written_files = []
+    try:
+        for extension, content in photos:
+            name = f"{uuid.uuid4().hex}{extension}"
+            destination = UPLOAD_DIR / name
+            destination.write_bytes(content)
+            written_files.append(destination)
+            conn.execute("INSERT INTO photos(experience_id, path) VALUES (?, ?)", (experience_id, f"/uploads/{name}"))
+    except Exception:
+        for file in written_files:
+            file.unlink(missing_ok=True)
+        raise
+    return experience_id
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(STATIC_DIR), **kwargs)
@@ -224,16 +333,26 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def read_json(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        return json.loads(self.rfile.read(length) or b"{}")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > MAX_REQUEST_BYTES:
+                self.json_response({"error": "Request is too large."}, 413)
+                return None
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError
+            return payload
+        except (TypeError, ValueError, json.JSONDecodeError):
+            self.json_response({"error": "Request body must be valid JSON."}, 400)
+            return None
 
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/api/state":
             with db() as conn:
                 countries = [dict(r) for r in conn.execute("""
-                    SELECT c.*, CASE WHEN e.id IS NULL THEN 0 ELSE 1 END AS tried,
-                           COALESCE(ROUND((e.taste + e.value + e.presentation + e.adventure) / 4.0, 1), 0) AS rating
+                    SELECT c.*, CASE WHEN COUNT(e.id) = 0 THEN 0 ELSE 1 END AS tried,
+                           COALESCE(ROUND(AVG((e.taste + e.value + e.presentation + e.adventure) / 4.0), 1), 0) AS rating
                     FROM countries c
                     LEFT JOIN quests q ON q.country_code = c.code AND q.status = 'completed'
                     LEFT JOIN experiences e ON e.quest_id = q.id
@@ -292,7 +411,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/quest":
             data = self.read_json()
+            if data is None:
+                return
             with db() as conn:
+                conn.execute("BEGIN IMMEDIATE")
                 active = conn.execute("SELECT id FROM quests WHERE status='active'").fetchone()
                 if active:
                     self.json_response({"error": "Finish your active quest before starting another."}, 409)
@@ -331,34 +453,45 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/api/quest/complete":
             data = self.read_json()
+            if data is None:
+                return
             with db() as conn:
                 active = conn.execute("SELECT * FROM quests WHERE status='active'").fetchone()
                 if not active:
                     self.json_response({"error": "There is no active quest."}, 404)
                     return
                 try:
-                    scores = [int(data[k]) for k in ("taste", "value", "presentation", "adventure")]
-                    if any(s < 1 or s > 5 for s in scores):
-                        raise ValueError
-                except (KeyError, TypeError, ValueError):
-                    self.json_response({"error": "All four ratings must be from 1 to 5."}, 400)
+                    values = validate_experience(conn, active["country_code"], data)
+                    photos = decode_photos(data.get("photos"))
+                except ValueError as exc:
+                    self.json_response({"error": str(exc)}, 400)
                     return
-                cursor = conn.execute("""INSERT INTO experiences
-                    (quest_id, restaurant, visit_date, taste, value, presentation, adventure, favorite_dish_id, notes, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (active["id"], data.get("restaurant", ""), data.get("visitDate") or datetime.now().date().isoformat(),
-                     *scores, data.get("favoriteDishId") or None, data.get("notes", ""), datetime.now(timezone.utc).isoformat()))
-                experience_id = cursor.lastrowid
-                for photo in data.get("photos", [])[:6]:
-                    try:
-                        header, encoded = photo.split(",", 1)
-                        ext = ".png" if "png" in header else ".jpg"
-                        name = f"{uuid.uuid4().hex}{ext}"
-                        (UPLOAD_DIR / name).write_bytes(base64.b64decode(encoded))
-                        conn.execute("INSERT INTO photos(experience_id, path) VALUES (?, ?)", (experience_id, f"/uploads/{name}"))
-                    except Exception:
-                        continue
+                experience_id = create_experience(conn, active["id"], values, photos)
                 conn.execute("UPDATE quests SET status='completed', completed_at=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), active["id"]))
+                self.json_response({"ok": True, "experienceId": experience_id}, 201)
+            return
+        if path == "/api/experiences":
+            data = self.read_json()
+            if data is None:
+                return
+            country_code = data.get("countryCode")
+            with db() as conn:
+                country = conn.execute("SELECT code FROM countries WHERE code=?", (country_code,)).fetchone()
+                if not country:
+                    self.json_response({"error": "Choose a valid country."}, 400)
+                    return
+                try:
+                    values = validate_experience(conn, country_code, data)
+                    photos = decode_photos(data.get("photos"))
+                except ValueError as exc:
+                    self.json_response({"error": str(exc)}, 400)
+                    return
+                now = datetime.now(timezone.utc).isoformat()
+                cursor = conn.execute(
+                    "INSERT INTO quests(country_code, status, created_at, completed_at) VALUES (?, 'completed', ?, ?)",
+                    (country_code, now, now),
+                )
+                experience_id = create_experience(conn, cursor.lastrowid, values, photos)
                 self.json_response({"ok": True, "experienceId": experience_id}, 201)
             return
         self.json_response({"error": "Not found"}, 404)
