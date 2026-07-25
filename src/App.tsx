@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { api } from "./api";
+import { api, releasePhotoUrls } from "./api";
+import { useAuth } from "./auth";
 import { formatVisitDate, todayLocal } from "./date";
 import { Globe } from "./Globe";
 import type { AppState, Country, ExperienceInput } from "./types";
@@ -47,6 +48,7 @@ function Stars({ rating }: { rating: number | null }) {
 }
 
 export function App() {
+  const { signOut } = useAuth();
   const [state, setState] = useState<AppState>(emptyState);
   const [view, setView] = useState<View>("atlas");
   const [loading, setLoading] = useState(true);
@@ -61,7 +63,11 @@ export function App() {
 
   const loadState = useCallback(async () => {
     try {
-      setState(await api.state());
+      const nextState = await api.state();
+      setState((currentState) => {
+        releasePhotoUrls(currentState);
+        return nextState;
+      });
     } catch (error) {
       setNotice({ message: error instanceof Error ? error.message : "ScranQuest could not load.", tone: "error" });
     } finally {
@@ -186,6 +192,9 @@ export function App() {
           </button>
           <button className={view === "journal" ? "active" : ""} onClick={() => setView("journal")}>
             <span>✦</span> Journal
+          </button>
+          <button onClick={() => void signOut()}>
+            <span>↪</span> Sign out
           </button>
         </nav>
         <div className="sidebar-motto">

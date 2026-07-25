@@ -6,6 +6,10 @@ export interface Env {
   PHOTOS: R2Bucket;
   ASSETS: Fetcher;
   APP_ENV?: string;
+  FIREBASE_API_KEY?: string;
+  FIREBASE_APP_ID?: string;
+  FIREBASE_AUTH_DOMAIN?: string;
+  FIREBASE_PROJECT_ID?: string;
   TEAM_DOMAIN?: string;
   POLICY_AUD?: string;
   DEV_USER_ID?: string;
@@ -41,6 +45,9 @@ type ExperienceRow = {
 };
 
 const remoteKeySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+const firebaseKeySet = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
+);
 
 function json(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -57,9 +64,10 @@ function errorResponse(error: unknown): Response {
   const status =
     message.startsWith("Not found") ? 404 :
     message.startsWith("Unauthorized") ? 401 :
+    message.startsWith("Unavailable") ? 503 :
     message.startsWith("Conflict") ? 409 :
     400;
-  return json({ error: message.replace(/^(Not found|Unauthorized|Conflict):\s*/, "") }, status);
+  return json({ error: message.replace(/^(Not found|Unauthorized|Unavailable|Conflict):\s*/, "") }, status);
 }
 
 async function readJson(request: Request): Promise<unknown> {
@@ -97,6 +105,36 @@ function sitesDisplayName(request: Request, email: string): string {
   return fallbackDisplayName(email);
 }
 
+function emailIdentity(email: string): string {
+  return `email:${email.trim().toLowerCase()}`;
+}
+
+export function firebaseUserFromPayload(payload: JWTPayload): AuthUser {
+  const id = typeof payload.sub === "string" ? payload.sub : "";
+  const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+  if (!id || !email || payload.email_verified !== true) {
+    throw new Error("Unauthorized: Verify your email before continuing.");
+  }
+  return {
+    id: emailIdentity(email),
+    email,
+    displayName: accessDisplayName(payload, email),
+  };
+}
+
+function firebaseConfig(env: Env) {
+  const values = {
+    apiKey: env.FIREBASE_API_KEY || "",
+    appId: env.FIREBASE_APP_ID || "",
+    authDomain: env.FIREBASE_AUTH_DOMAIN || "",
+    projectId: env.FIREBASE_PROJECT_ID || "",
+  };
+  if (Object.values(values).some((value) => !value || value.startsWith("REPLACE_"))) {
+    throw new Error("Unavailable: Registration has not been configured.");
+  }
+  return values;
+}
+
 export async function authenticatedUser(request: Request, env: Env): Promise<AuthUser> {
   const url = new URL(request.url);
   const localRequest = url.hostname === "127.0.0.1" || url.hostname === "localhost";
@@ -108,10 +146,20 @@ export async function authenticatedUser(request: Request, env: Env): Promise<Aut
     };
   }
 
+  const authorization = request.headers.get("Authorization") || "";
+  if (authorization.startsWith("Bearer ")) {
+    const config = firebaseConfig(env);
+    const { payload } = await jwtVerify(authorization.slice(7), firebaseKeySet, {
+      issuer: `https://securetoken.google.com/${config.projectId}`,
+      audience: config.projectId,
+    });
+    return firebaseUserFromPayload(payload);
+  }
+
   const sitesEmail = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
   if (sitesEmail) {
     return {
-      id: `sites:${sitesEmail}`,
+      id: emailIdentity(sitesEmail),
       email: sitesEmail,
       displayName: sitesDisplayName(request, sitesEmail),
     };
@@ -137,10 +185,9 @@ export async function authenticatedUser(request: Request, env: Env): Promise<Aut
     issuer: env.TEAM_DOMAIN,
     audience: env.POLICY_AUD,
   });
-  const id = typeof payload.sub === "string" ? payload.sub : "";
   const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
-  if (!id || !email) throw new Error("Unauthorized: Your identity is missing required details.");
-  return { id, email, displayName: accessDisplayName(payload, email) };
+  if (!email) throw new Error("Unauthorized: Your identity is missing required details.");
+  return { id: emailIdentity(email), email, displayName: accessDisplayName(payload, email) };
 }
 
 async function ensureProfile(env: Env, user: AuthUser): Promise<void> {
@@ -422,10 +469,16 @@ async function servePhoto(photoId: string, env: Env, user: AuthUser): Promise<Re
 }
 
 async function handleApi(request: Request, env: Env): Promise<Response> {
-  const user = await authenticatedUser(request, env);
-  await ensureProfile(env, user);
   const url = new URL(request.url);
   const path = url.pathname;
+
+  if (request.method === "GET" && path === "/api/auth/config") {
+    if (env.APP_ENV === "development") return json({ mode: "development" });
+    return json({ mode: "firebase", ...firebaseConfig(env) });
+  }
+
+  const user = await authenticatedUser(request, env);
+  await ensureProfile(env, user);
 
   if (request.method === "GET" && path === "/api/state") return stateResponse(env, user);
   if (request.method === "POST" && path === "/api/quests") return startQuest(request, env, user);
@@ -449,7 +502,7 @@ function secureAsset(response: Response): Response {
   headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://accounts.google.com https://*.firebaseapp.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   );
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

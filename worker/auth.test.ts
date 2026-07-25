@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authenticatedUser, type Env } from "./index";
+import { authenticatedUser, firebaseUserFromPayload, type Env } from "./index";
 
 describe("hosted identity", () => {
   it("creates a stable per-email user and decodes the optional display name", async () => {
@@ -12,10 +12,31 @@ describe("hosted identity", () => {
     });
 
     await expect(authenticatedUser(request, {} as Env)).resolves.toEqual({
-      id: "sites:explorer@example.com",
+      id: "email:explorer@example.com",
       email: "explorer@example.com",
       displayName: "Nicolò Explorer",
     });
+  });
+
+  it("uses a verified Firebase email as the provider-independent identity", () => {
+    expect(firebaseUserFromPayload({
+      sub: "firebase-user-123",
+      email: "Explorer@Example.com",
+      email_verified: true,
+      name: "Nicolò Explorer",
+    })).toEqual({
+      id: "email:explorer@example.com",
+      email: "explorer@example.com",
+      displayName: "Nicolò Explorer",
+    });
+  });
+
+  it("rejects unverified Firebase email accounts", () => {
+    expect(() => firebaseUserFromPayload({
+      sub: "firebase-user-123",
+      email: "explorer@example.com",
+      email_verified: false,
+    })).toThrow("Verify your email");
   });
 
   it("fails closed when neither hosted identity nor Cloudflare Access is configured", async () => {

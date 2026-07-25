@@ -23,7 +23,8 @@ inspiration and records the actual dish as free text.
 - A Cloudflare Worker for the same-origin API and static assets
 - D1 for profiles, quests, experiences, and photo metadata
 - R2 for private photos
-- Private hosted sign-in, with Cloudflare Access available for direct deployments
+- Firebase Authentication for public Google and verified email/password accounts
+- Cloudflare Access available as an alternative identity gate for direct deployments
 - D3 Geo for the interactive globe
 
 This is designed to fit inside Cloudflare's free allowances for a personal or
@@ -61,11 +62,13 @@ python -m unittest discover -s tests -v
 ## Deploy
 
 The primary hosted deployment uses the project settings in
-`.openai/hosting.json`. The hosting platform provisions D1, R2, and private
-sign-in, so account credentials and resource IDs do not live in this repository.
+`.openai/hosting.json`. The hosting platform provisions D1 and R2. Firebase's
+public web-app configuration is supplied as hosted environment variables, and
+the Worker independently verifies every signed identity token before returning
+private journal data.
 
 For a direct deployment to your own Cloudflare account, first replace the
-placeholder database and Cloudflare Access values in `wrangler.jsonc`. The
+placeholder database and Firebase values in `wrangler.jsonc`. The
 condensed direct-deployment flow is:
 
 ```powershell
@@ -76,21 +79,22 @@ pnpm db:migrate:remote
 pnpm deploy
 ```
 
-Then protect the Worker with a Cloudflare Access policy and allow the intended
-email addresses. Direct production requests fail closed when neither trusted
-host identity nor Cloudflare Access is configured.
+Enable Google and Email/Password in Firebase Authentication, add the deployment
+domain to Firebase's authorized domains, and supply the Firebase project values
+to the Worker. Direct production requests fail closed when no valid Firebase,
+trusted-host, or Cloudflare Access identity is present.
 The full sequence and official references are in [HOSTING.md](HOSTING.md).
 
 ## Migrating the original local journal
 
 The ignored `data/scranquest.db` file is not modified by the new application.
 After signing into the hosted app, create a private migration bundle using the
-hosted user ID. For the primary private deployment this is
-`sites:` followed by the lowercase account email:
+hosted user ID. Firebase and the primary hosted deployment both use `email:`
+followed by the lowercase account email:
 
 ```powershell
 python scripts/export_legacy.py `
-  --user-id "sites:you@example.com" `
+  --user-id "email:you@example.com" `
   --email "you@example.com" `
   --display-name "Your Name"
 ```

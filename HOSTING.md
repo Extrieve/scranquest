@@ -5,12 +5,13 @@ Checked against official pricing and limits on July 24, 2026.
 ## Recommendation: managed Cloudflare storage and compute
 
 Use one Cloudflare-compatible deployment for the React site and API, D1 for the
-relational journal, R2 for private photos, and a private identity gate for
-invited users.
+relational journal, R2 for private photos, and Firebase Authentication for
+public self-service registration.
 
 The primary deployment is managed through the repository's
-`.openai/hosting.json`. It provisions the D1 and R2 bindings and forwards a
-verified user identity to the Worker. A direct deployment to a personal
+`.openai/hosting.json`. It provisions the D1 and R2 bindings. The browser signs
+in through Firebase, while the Worker verifies the signed Firebase token and
+uses the verified email as the journal owner. A direct deployment to a personal
 Cloudflare account remains available through `wrangler.jsonc`.
 
 At ScranQuest's expected personal/friends usage this should remain at **$0 per
@@ -22,20 +23,20 @@ month**:
   5 GB of storage.
 - R2 includes 10 GB-month of storage, 1 million write-class operations, and
   10 million read-class operations per month, with no egress charge.
-- Cloudflare Zero Trust Access is free for up to 50 users.
+- Firebase Authentication's Spark plan requires no payment method and includes
+  50,000 monthly active users for email/password and social providers.
 
 This stack has no always-on server and no database sleep after a quiet week.
-For a direct Cloudflare deployment, Access can use email one-time codes or
-another configured identity provider. Each authenticated user owns separate
-quests, experiences, and photos under either deployment path.
+Each verified account owns separate quests, experiences, and photos. Cloudflare
+Access remains an optional alternative for a private direct deployment.
 
 Official references:
 
 - <https://developers.cloudflare.com/workers/platform/pricing/>
 - <https://developers.cloudflare.com/d1/platform/pricing/>
 - <https://developers.cloudflare.com/r2/pricing/>
-- <https://www.cloudflare.com/plans/zero-trust-services/>
-- <https://developers.cloudflare.com/cloudflare-one/access-controls/applications/choose-application-type/>
+- <https://firebase.google.com/pricing>
+- <https://firebase.google.com/docs/auth/limits>
 
 ## Other options considered
 
@@ -109,12 +110,12 @@ on AWS is a goal; it is unnecessary overhead for ScranQuest today.
 6. Copy `.dev.vars.example` to `.dev.vars` for local development.
 7. Apply the hosted schema with `pnpm db:migrate:remote`.
 8. Run `pnpm deploy`.
-9. In Cloudflare Zero Trust, create an Access application for the Worker,
-   allow the desired email addresses, and copy its team domain and audience
-   values into the Worker's environment settings.
-10. Deploy again, verify two different invited users see separate histories,
+9. Create a Firebase web app, enable Google and Email/Password sign-in, add the
+   deployed domain to its authorized domains, and configure the four Firebase
+   values in the Worker environment.
+10. Deploy again, verify two different registered users see separate histories,
     then attach a custom domain if desired.
 
 Do not directly deploy with the `REPLACE_WITH_...` values in `wrangler.jsonc`.
-Direct production API requests deliberately fail closed until Access is
-configured.
+Direct production API requests deliberately fail closed until Firebase or
+another trusted identity source is configured.
