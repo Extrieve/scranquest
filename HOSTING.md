@@ -2,11 +2,16 @@
 
 Checked against official pricing and limits on July 24, 2026.
 
-## Recommendation: Cloudflare's free stack
+## Recommendation: managed Cloudflare storage and compute
 
-Use one Cloudflare Worker deployment for the React site and API, D1 for the
-relational journal, R2 for private photos, and Cloudflare Access for invited
-users.
+Use one Cloudflare-compatible deployment for the React site and API, D1 for the
+relational journal, R2 for private photos, and a private identity gate for
+invited users.
+
+The primary deployment is managed through the repository's
+`.openai/hosting.json`. It provisions the D1 and R2 bindings and forwards a
+verified user identity to the Worker. A direct deployment to a personal
+Cloudflare account remains available through `wrangler.jsonc`.
 
 At ScranQuest's expected personal/friends usage this should remain at **$0 per
 month**:
@@ -20,9 +25,9 @@ month**:
 - Cloudflare Zero Trust Access is free for up to 50 users.
 
 This stack has no always-on server and no database sleep after a quiet week.
-Access can use email one-time codes or another configured identity provider.
-Each authenticated Access subject owns separate quests, experiences, and
-photos.
+For a direct Cloudflare deployment, Access can use email one-time codes or
+another configured identity provider. Each authenticated user owns separate
+quests, experiences, and photos under either deployment path.
 
 Official references:
 
@@ -93,7 +98,7 @@ on AWS is a goal; it is unnecessary overhead for ScranQuest today.
 - <https://aws.amazon.com/dynamodb/pricing/>
 - <https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html>
 
-## Cloudflare deployment checklist
+## Direct Cloudflare deployment checklist
 
 1. Install Node.js 20 or newer and run `pnpm install`.
 2. Sign in with `pnpm exec wrangler login`.
@@ -110,5 +115,6 @@ on AWS is a goal; it is unnecessary overhead for ScranQuest today.
 10. Deploy again, verify two different invited users see separate histories,
     then attach a custom domain if desired.
 
-Do not deploy with the `REPLACE_WITH_...` values in `wrangler.jsonc`. Production
-API requests deliberately fail closed until Access is configured.
+Do not directly deploy with the `REPLACE_WITH_...` values in `wrangler.jsonc`.
+Direct production API requests deliberately fail closed until Access is
+configured.

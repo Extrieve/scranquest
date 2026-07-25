@@ -23,7 +23,7 @@ inspiration and records the actual dish as free text.
 - A Cloudflare Worker for the same-origin API and static assets
 - D1 for profiles, quests, experiences, and photo metadata
 - R2 for private photos
-- Cloudflare Access for invitation-only authentication
+- Private hosted sign-in, with Cloudflare Access available for direct deployments
 - D3 Geo for the interactive globe
 
 This is designed to fit inside Cloudflare's free allowances for a personal or
@@ -60,10 +60,13 @@ python -m unittest discover -s tests -v
 
 ## Deploy
 
-Do not deploy until the placeholder database and Cloudflare Access values in
-`wrangler.jsonc` have been replaced.
+The primary hosted deployment uses the project settings in
+`.openai/hosting.json`. The hosting platform provisions D1, R2, and private
+sign-in, so account credentials and resource IDs do not live in this repository.
 
-The condensed flow is:
+For a direct deployment to your own Cloudflare account, first replace the
+placeholder database and Cloudflare Access values in `wrangler.jsonc`. The
+condensed direct-deployment flow is:
 
 ```powershell
 pnpm exec wrangler login
@@ -74,18 +77,20 @@ pnpm deploy
 ```
 
 Then protect the Worker with a Cloudflare Access policy and allow the intended
-email addresses. Production requests fail closed when Access is not configured.
+email addresses. Direct production requests fail closed when neither trusted
+host identity nor Cloudflare Access is configured.
 The full sequence and official references are in [HOSTING.md](HOSTING.md).
 
 ## Migrating the original local journal
 
 The ignored `data/scranquest.db` file is not modified by the new application.
-After signing into the hosted app, obtain the Access user's stable subject ID
-and create a private migration bundle:
+After signing into the hosted app, create a private migration bundle using the
+hosted user ID. For the primary private deployment this is
+`sites:` followed by the lowercase account email:
 
 ```powershell
 python scripts/export_legacy.py `
-  --user-id "ACCESS_USER_SUBJECT" `
+  --user-id "sites:you@example.com" `
   --email "you@example.com" `
   --display-name "Your Name"
 ```

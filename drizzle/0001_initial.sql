@@ -1,3 +1,4 @@
+-- ScranQuest's initial D1 schema and country catalog.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE profiles (

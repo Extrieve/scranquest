@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && pnpm build:worker",
+    "build:worker": "esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/server/index.js",
     "preview": "vite preview",
     "test": "vitest run",
     "check": "pnpm test && pnpm build",
@@ -30,6 +31,7 @@
     "@types/react": "^19.1.9",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.12",
     "jsdom": "^26.1.0",
     "typescript": "^5.9.2",
     "vite": "^6.1.0",

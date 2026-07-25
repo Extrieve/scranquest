@@ -5,7 +5,7 @@
   "compatibility_date": "2026-07-24",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
-    "directory": "./dist",
+    "directory": "./dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
@@ -15,7 +15,7 @@
       "binding": "DB",
       "database_name": "scranquest",
       "database_id": "REPLACE_WITH_D1_DATABASE_ID",
-      "migrations_dir": "migrations"
+      "migrations_dir": "drizzle"
     }
   ],
   "r2_buckets": [

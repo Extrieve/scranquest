@@ -1,13 +1,13 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { validateExperienceInput } from "./validation";
 
-interface Env {
+export interface Env {
   DB: D1Database;
   PHOTOS: R2Bucket;
   ASSETS: Fetcher;
-  APP_ENV: string;
-  TEAM_DOMAIN: string;
-  POLICY_AUD: string;
+  APP_ENV?: string;
+  TEAM_DOMAIN?: string;
+  POLICY_AUD?: string;
   DEV_USER_ID?: string;
   DEV_USER_EMAIL?: string;
   DEV_USER_NAME?: string;
@@ -72,14 +72,32 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-function displayName(payload: JWTPayload, email: string): string {
-  const named = typeof payload.name === "string" ? payload.name.trim() : "";
-  if (named) return named.slice(0, 120);
+function fallbackDisplayName(email: string): string {
   const prefix = email.split("@")[0].replace(/[._-]+/g, " ").trim();
   return prefix ? prefix.replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Explorer";
 }
 
-async function authenticatedUser(request: Request, env: Env): Promise<AuthUser> {
+function accessDisplayName(payload: JWTPayload, email: string): string {
+  const named = typeof payload.name === "string" ? payload.name.trim() : "";
+  if (named) return named.slice(0, 120);
+  return fallbackDisplayName(email);
+}
+
+function sitesDisplayName(request: Request, email: string): string {
+  const encoded = request.headers.get("oai-authenticated-user-full-name");
+  const encoding = request.headers.get("oai-authenticated-user-full-name-encoding");
+  if (encoded && encoding === "percent-encoded-utf-8") {
+    try {
+      const name = decodeURIComponent(encoded).trim();
+      if (name) return name.slice(0, 120);
+    } catch {
+      // Fall back to the email-derived display name for malformed metadata.
+    }
+  }
+  return fallbackDisplayName(email);
+}
+
+export async function authenticatedUser(request: Request, env: Env): Promise<AuthUser> {
   const url = new URL(request.url);
   const localRequest = url.hostname === "127.0.0.1" || url.hostname === "localhost";
   if (env.APP_ENV === "development" && localRequest && env.DEV_USER_ID && env.DEV_USER_EMAIL) {
@@ -87,6 +105,15 @@ async function authenticatedUser(request: Request, env: Env): Promise<AuthUser> 
       id: env.DEV_USER_ID,
       email: env.DEV_USER_EMAIL,
       displayName: env.DEV_USER_NAME || "Local Explorer",
+    };
+  }
+
+  const sitesEmail = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
+  if (sitesEmail) {
+    return {
+      id: `sites:${sitesEmail}`,
+      email: sitesEmail,
+      displayName: sitesDisplayName(request, sitesEmail),
     };
   }
 
@@ -113,7 +140,7 @@ async function authenticatedUser(request: Request, env: Env): Promise<AuthUser> 
   const id = typeof payload.sub === "string" ? payload.sub : "";
   const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
   if (!id || !email) throw new Error("Unauthorized: Your identity is missing required details.");
-  return { id, email, displayName: displayName(payload, email) };
+  return { id, email, displayName: accessDisplayName(payload, email) };
 }
 
 async function ensureProfile(env: Env, user: AuthUser): Promise<void> {
