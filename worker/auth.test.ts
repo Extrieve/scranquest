@@ -45,4 +45,16 @@ describe("hosted identity", () => {
       "Authentication has not been configured",
     );
   });
+
+  it("asks signed-out visitors to sign in when Firebase is configured", async () => {
+    const request = new Request("https://scranquest.example/api/state");
+    const env = {
+      FIREBASE_API_KEY: "test-api-key",
+      FIREBASE_APP_ID: "test-app-id",
+      FIREBASE_AUTH_DOMAIN: "scranquest.firebaseapp.com",
+      FIREBASE_PROJECT_ID: "scranquest",
+    } as Env;
+
+    await expect(authenticatedUser(request, env)).rejects.toThrow("Sign in to continue");
+  });
 });

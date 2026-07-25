@@ -149,11 +149,16 @@ export async function authenticatedUser(request: Request, env: Env): Promise<Aut
   const authorization = request.headers.get("Authorization") || "";
   if (authorization.startsWith("Bearer ")) {
     const config = firebaseConfig(env);
-    const { payload } = await jwtVerify(authorization.slice(7), firebaseKeySet, {
-      issuer: `https://securetoken.google.com/${config.projectId}`,
-      audience: config.projectId,
-    });
-    return firebaseUserFromPayload(payload);
+    try {
+      const { payload } = await jwtVerify(authorization.slice(7), firebaseKeySet, {
+        issuer: `https://securetoken.google.com/${config.projectId}`,
+        audience: config.projectId,
+      });
+      return firebaseUserFromPayload(payload);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Unauthorized:")) throw error;
+      throw new Error("Unauthorized: Your session is invalid or expired. Sign in again.");
+    }
   }
 
   const sitesEmail = request.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
@@ -165,6 +170,18 @@ export async function authenticatedUser(request: Request, env: Env): Promise<Aut
     };
   }
 
+  const accessToken = request.headers.get("Cf-Access-Jwt-Assertion");
+  const firebaseIsConfigured = Boolean(
+    env.FIREBASE_API_KEY &&
+    env.FIREBASE_APP_ID &&
+    env.FIREBASE_AUTH_DOMAIN &&
+    env.FIREBASE_PROJECT_ID &&
+    !env.FIREBASE_PROJECT_ID.startsWith("REPLACE_"),
+  );
+  if (!accessToken && firebaseIsConfigured) {
+    throw new Error("Unauthorized: Sign in to continue.");
+  }
+
   if (
     !env.TEAM_DOMAIN ||
     !env.POLICY_AUD ||
@@ -173,15 +190,14 @@ export async function authenticatedUser(request: Request, env: Env): Promise<Aut
   ) {
     throw new Error("Unauthorized: Authentication has not been configured.");
   }
-  const token = request.headers.get("Cf-Access-Jwt-Assertion");
-  if (!token) throw new Error("Unauthorized: Sign in to continue.");
+  if (!accessToken) throw new Error("Unauthorized: Sign in to continue.");
 
   let keySet = remoteKeySets.get(env.TEAM_DOMAIN);
   if (!keySet) {
     keySet = createRemoteJWKSet(new URL(`${env.TEAM_DOMAIN}/cdn-cgi/access/certs`));
     remoteKeySets.set(env.TEAM_DOMAIN, keySet);
   }
-  const { payload } = await jwtVerify(token, keySet, {
+  const { payload } = await jwtVerify(accessToken, keySet, {
     issuer: env.TEAM_DOMAIN,
     audience: env.POLICY_AUD,
   });
